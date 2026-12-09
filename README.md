@@ -12,8 +12,9 @@ hidden, and a guard keeps it hidden.
   That closes every back door at once: notifications, recents, links, the
   share sheet, Settings and the Play Store. It reads only the package name of
   the front window, nothing on screen.
-- **ControlActivity** is the way out. While locked: start an unlock, wait 10
-  minutes, type a sentence, and the whole phone opens for 15 minutes. While
+- **ControlActivity** is the way out. While locked: type a sentence, and the
+  whole phone opens for 15 minutes. An optional wait before the sentence
+  (1, 5 or 10 minutes) and the open time are set on the settings screen. While
   unlocked (or before the guard is on) it is the settings screen: home apps,
   allowed apps, glucose token, all apps.
 

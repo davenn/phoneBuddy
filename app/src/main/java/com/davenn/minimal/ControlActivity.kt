@@ -14,14 +14,16 @@ import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.RadioButton
+import android.widget.RadioGroup
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 
 /**
- * Behind a long-press on the clock. While locked it offers only the slow way
- * out: start an unlock, wait ten minutes, type a sentence, and everything
- * opens for fifteen minutes. While unlocked (or before the guard is on) it is
+ * Behind a long-press on the clock. While locked it offers only the way out:
+ * type a sentence (after an optional wait), and everything opens for a set
+ * time, 15 minutes by default. While unlocked (or before the guard is on) it is
  * the settings screen.
  */
 class ControlActivity : Activity() {
@@ -74,22 +76,25 @@ class ControlActivity : Activity() {
         if (Allow.locked(this, prefs)) renderLocked() else renderSettings()
     }
 
-    // ---- Locked: the slow way out ------------------------------------------
+    // ---- Locked: the way out ------------------------------------------
 
     private fun renderLocked() {
         val now = System.currentTimeMillis()
         val started = prefs.unlockRequestedAt
-        val readyAt = started + Prefs.WAIT_MS
+        val wait = prefs.waitMs
+        val readyAt = started + wait
         val lapsesAt = readyAt + Prefs.TYPE_WINDOW_MS
 
         heading("locked")
 
         when {
+            // No wait set: straight to the sentence.
+            wait == 0L -> sentenceBox()
             started == 0L || now > lapsesAt -> {
                 prefs.unlockRequestedAt = 0
                 para("Everything except your home apps is hidden. To open the rest of the phone, start an unlock. " +
-                    "After a ${Prefs.WAIT_MS / 60_000} minute wait you type a sentence, and everything stays open for " +
-                    "${Prefs.UNLOCK_MS / 60_000} minutes.")
+                    "After a ${prefs.waitMinutes} minute wait you type a sentence, and everything stays open for " +
+                    "${prefs.unlockMinutes} minutes.")
                 button("start unlock") {
                     prefs.unlockRequestedAt = System.currentTimeMillis()
                     render()
@@ -101,22 +106,24 @@ class ControlActivity : Activity() {
                 button("cancel") { prefs.unlockRequestedAt = 0; render() }
                 handler.postDelayed(countdown, 1_000)
             }
-            else -> {
-                para("Type this exactly:")
-                body.addView(text(Prefs.PHRASE, 18f).apply { setPadding(0, dp(8), 0, dp(8)) })
-                val input = field("", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
-                button("unlock") {
-                    if (input.text.toString().trim().lowercase() == Prefs.PHRASE) {
-                        prefs.unlockRequestedAt = 0
-                        prefs.unlockedUntil = System.currentTimeMillis() + Prefs.UNLOCK_MS
-                        render()
-                    } else {
-                        input.error = "not quite"
-                    }
-                }
-                button("cancel") { prefs.unlockRequestedAt = 0; render() }
+            else -> sentenceBox()
+        }
+    }
+
+    private fun sentenceBox() {
+        para("To open the rest of the phone for ${prefs.unlockMinutes} minutes, type this:")
+        body.addView(text(Prefs.PHRASE, 18f).apply { setPadding(0, dp(8), 0, dp(8)) })
+        val input = field("", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
+        button("unlock") {
+            if (input.text.toString().trim().lowercase() == Prefs.PHRASE) {
+                prefs.unlockRequestedAt = 0
+                prefs.unlockedUntil = System.currentTimeMillis() + prefs.unlockMs
+                render()
+            } else {
+                input.error = "not quite"
             }
         }
+        button("cancel") { prefs.unlockRequestedAt = 0; finish() }
     }
 
     // ---- Unlocked or guard off: settings ------------------------------------
@@ -169,6 +176,16 @@ class ControlActivity : Activity() {
         section("4. apps")
         para("home = on the home screen. allowed = hidden, but may open when another app asks (a camera from Messages, a link).")
         renderAppPicker()
+
+        section("5. unlocking")
+        para("Wait before you can type the unlock sentence. Only changeable while unlocked.")
+        choices(Prefs.WAIT_CHOICES, prefs.waitMinutes, { if (it == 0) "none" else "$it min" }) {
+            prefs.waitMinutes = it
+        }
+        para("How long the phone stays open after unlocking.")
+        choices(Prefs.UNLOCK_CHOICES, prefs.unlockMinutes, { "$it min" }) {
+            prefs.unlockMinutes = it
+        }
 
         section("the rest of the phone")
         button("android settings") { startActivity(Intent(Settings.ACTION_SETTINGS)) }
@@ -238,6 +255,22 @@ class ControlActivity : Activity() {
         setTextColor(WHITE)
         typeface = MONO
     }.also { body.addView(it) }
+
+    /** A row of radio buttons, one per value. */
+    private fun choices(values: List<Int>, current: Int, label: (Int) -> String, onPick: (Int) -> Unit) {
+        val group = RadioGroup(this).apply { orientation = RadioGroup.HORIZONTAL }
+        for (v in values) {
+            group.addView(RadioButton(this).apply {
+                id = View.generateViewId()
+                text = label(v)
+                setTextColor(GRAY)
+                typeface = MONO
+                isChecked = v == current
+                setOnCheckedChangeListener { _, on -> if (on) onPick(v) }
+            })
+        }
+        body.addView(group)
+    }
 
     private fun check(label: String, on: Boolean, onChange: (Boolean) -> Unit): View =
         CheckBox(this).apply {

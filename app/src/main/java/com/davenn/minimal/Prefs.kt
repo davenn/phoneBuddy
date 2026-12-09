@@ -32,15 +32,28 @@ class Prefs(ctx: Context) {
         get() = sp.getLong("unlock_requested_at", 0)
         set(v) = sp.edit().putLong("unlock_requested_at", v).apply()
 
+    /** Wait before the unlock sentence can be typed. 0 by default: the sentence alone. */
+    var waitMinutes: Int
+        get() = sp.getInt("wait_min", 0)
+        set(v) = sp.edit().putInt("wait_min", v).apply()
+
+    /** How long everything stays open once unlocked. */
+    var unlockMinutes: Int
+        get() = sp.getInt("unlock_min", 15)
+        set(v) = sp.edit().putInt("unlock_min", v).apply()
+
+    val waitMs get() = waitMinutes * 60_000L
+    val unlockMs get() = unlockMinutes * 60_000L
+
     fun isUnlocked() = System.currentTimeMillis() < unlockedUntil
 
     companion object {
-        /** Wait before the unlock phrase can be typed. Long enough to let an urge pass. */
-        const val WAIT_MS = 10 * 60_000L
-        /** After the wait, how long the phrase box stays open before the request lapses. */
+        /** After a wait, how long the sentence box stays open before the request lapses. */
         const val TYPE_WINDOW_MS = 5 * 60_000L
-        /** How long everything stays open once unlocked. */
-        const val UNLOCK_MS = 15 * 60_000L
+
+        /** Choices offered on the settings screen. */
+        val WAIT_CHOICES = listOf(0, 1, 5, 10)
+        val UNLOCK_CHOICES = listOf(5, 15, 30, 60)
 
         const val PHRASE = "i am choosing to open the rest of my phone"
 
