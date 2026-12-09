@@ -1,5 +1,6 @@
 package com.davenn.minimal
 
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.role.RoleManager
@@ -10,6 +11,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.text.InputType
+import android.view.MotionEvent
 import android.view.View
 import android.widget.Button
 import android.widget.CheckBox
@@ -117,14 +119,45 @@ class ControlActivity : Activity() {
         val input = field("", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
         button("unlock") {
             if (input.text.toString().trim().lowercase() == Prefs.PHRASE) {
-                prefs.unlockRequestedAt = 0
-                prefs.unlockedUntil = System.currentTimeMillis() + prefs.unlockMs
-                render()
+                unlockNow()
             } else {
                 input.error = "not quite"
             }
         }
+        para("Or, without typing, press and hold this for ${HOLD_MS / 1000} seconds:")
+        holdButton()
         button("cancel") { prefs.unlockRequestedAt = 0; finish() }
+    }
+
+    private fun unlockNow() {
+        prefs.unlockRequestedAt = 0
+        prefs.unlockedUntil = System.currentTimeMillis() + prefs.unlockMs
+        render()
+    }
+
+    /** An unlock that needs no keyboard, so a keyboard problem can never lock anyone out. */
+    @SuppressLint("ClickableViewAccessibility")
+    private fun holdButton() {
+        val b = Button(this).apply {
+            text = "hold to unlock"
+            isAllCaps = false
+            typeface = MONO
+        }
+        val done = Runnable { unlockNow() }
+        b.setOnTouchListener { v, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    (v as Button).text = "keep holding…"
+                    handler.postDelayed(done, HOLD_MS)
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    handler.removeCallbacks(done)
+                    (v as Button).text = "hold to unlock"
+                }
+            }
+            true
+        }
+        body.addView(b)
     }
 
     // ---- Unlocked or guard off: settings ------------------------------------
@@ -237,6 +270,10 @@ class ControlActivity : Activity() {
      * its accessibility service. Keep this text in step with the Play
      * Console's accessibility declaration.
      */
+    companion object {
+        const val HOLD_MS = 5_000L
+    }
+
     private fun disclose() {
         AlertDialog.Builder(this)
             .setTitle("Minimal uses the Accessibility service")

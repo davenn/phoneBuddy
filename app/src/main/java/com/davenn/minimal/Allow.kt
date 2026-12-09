@@ -5,6 +5,7 @@ import android.content.Context
 import android.provider.Settings
 import android.provider.Telephony
 import android.telecom.TelecomManager
+import android.view.inputmethod.InputMethodManager
 
 /** Decides which apps may be in front while the phone is locked down. */
 object Allow {
@@ -32,14 +33,19 @@ object Allow {
         if (pkg == ctx.packageName) return true
         if (pkg in ALWAYS) return true
         if (pkg in prefs.homeApps || pkg in prefs.allowedExtra) return true
-        if (pkg == keyboardPackage(ctx)) return true
+        if (isKeyboard(ctx, pkg)) return true
         if (pkg == defaultDialer(ctx) || pkg == defaultSms(ctx)) return true
         return false
     }
 
-    private fun keyboardPackage(ctx: Context): String? =
-        Settings.Secure.getString(ctx.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
+    /** Any installed keyboard, not just the default one: a keyboard must never be blocked. */
+    fun isKeyboard(ctx: Context, pkg: String): Boolean {
+        val default = Settings.Secure.getString(ctx.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
             ?.substringBefore('/')
+        if (pkg == default) return true
+        val imm = ctx.getSystemService(InputMethodManager::class.java) ?: return false
+        return imm.inputMethodList.any { it.packageName == pkg }
+    }
 
     private fun defaultDialer(ctx: Context): String? =
         (ctx.getSystemService(Context.TELECOM_SERVICE) as? TelecomManager)?.defaultDialerPackage

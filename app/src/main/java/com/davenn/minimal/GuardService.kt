@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityWindowInfo
 
 /**
  * The part that makes hidden apps hard to reach. Whenever a new window comes
@@ -21,7 +22,7 @@ class GuardService : AccessibilityService() {
 
     /** Runs when an unlock ends, so an app left open does not stay open. */
     private val relock = Runnable {
-        rootInActiveWindow?.packageName?.toString()?.let { check(it) }
+        frontAppPackage()?.let { check(it) }
     }
 
     override fun onServiceConnected() {
@@ -31,8 +32,19 @@ class GuardService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         val pkg = event.packageName?.toString() ?: return
+        // Only ever act on a full app window. Keyboards, the notification
+        // shade, pop-ups and overlays are never blocked: blocking the keyboard
+        // made the unlock sentence impossible to type.
+        val window = windows.firstOrNull { it.id == event.windowId }
+        if (window != null && window.type != AccessibilityWindowInfo.TYPE_APPLICATION) return
+        if (Allow.isKeyboard(this, pkg)) return
         check(pkg)
     }
+
+    /** Package of the app window in front, ignoring keyboards and system windows. */
+    private fun frontAppPackage(): String? =
+        windows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.isActive }
+            ?.root?.packageName?.toString()
 
     private fun check(pkg: String) {
         if (prefs.isUnlocked()) {
@@ -45,7 +57,7 @@ class GuardService : AccessibilityService() {
         performGlobalAction(GLOBAL_ACTION_HOME)
         // Belt and braces: if Home was swallowed, open the launcher directly.
         handler.postDelayed({
-            val front = rootInActiveWindow?.packageName?.toString()
+            val front = frontAppPackage()
             if (front != null && !Allow.isAllowed(this, prefs, front) && !prefs.isUnlocked()) {
                 startActivity(
                     Intent(this, HomeActivity::class.java)
