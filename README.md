@@ -40,8 +40,27 @@ No dependencies beyond the Android framework.
 ./gradlew assembleDebug    # app/build/outputs/apk/debug/app-debug.apk
 ```
 
-Needs the Android SDK (platform 36). The GitHub Actions workflow builds the
-APK on every push and attaches it to the run.
+Needs the Android SDK (platform 36). Locally, release builds are signed with
+the debug key.
+
+## Releases
+
+`.github/workflows/build.yml` builds a signed APK and app bundle on every push,
+numbering each with the run number. On the default branch it also uploads the
+bundle to Google Play's **internal testing** track, so an installed copy
+updates itself through the Play Store.
+
+Signing uses an upload key kept only in GitHub secrets (`SIGNING_KEYSTORE_B64`,
+`SIGNING_STORE_PASSWORD`, `SIGNING_KEY_ALIAS`); Play App Signing holds the real
+app key, so a lost upload key can be reset from the Play Console. Publishing
+needs `PLAY_SERVICE_ACCOUNT_JSON`, and is skipped until it is set.
+
+Play's very first upload of an app has to be made by hand in the Play Console;
+the workflow takes over from the second.
+
+The guard is an accessibility service in an app that is not an accessibility
+tool, so Play requires the in-app disclosure (`ControlActivity.disclose()`)
+and an accessibility declaration in the Play Console. Keep the two in step.
 
 ## Install
 

@@ -1,6 +1,7 @@
 package com.davenn.minimal
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.app.role.RoleManager
 import android.content.Intent
 import android.graphics.Color
@@ -158,7 +159,7 @@ class ControlActivity : Activity() {
             para("The guard is what keeps hidden apps closed. Turn on \"Minimal guard\" in Accessibility.\n\n" +
                 "If Android says it is a restricted setting: go to Settings > Apps > Minimal, tap the three dots " +
                 "at the top right, choose \"Allow restricted settings\", then come back and try again.")
-            button("open accessibility") { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+            button("open accessibility") { disclose() }
             button("open app info") {
                 startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
                     .setData(android.net.Uri.parse("package:$packageName")))
@@ -228,6 +229,30 @@ class ControlActivity : Activity() {
             .filter { it.pkg != packageName }
             .distinctBy { it.pkg }
             .sortedBy { it.label.lowercase() }
+    }
+
+    /**
+     * Google Play requires a prominent disclosure, and the person's consent,
+     * before an app that is not an accessibility tool sends them to turn on
+     * its accessibility service. Keep this text in step with the Play
+     * Console's accessibility declaration.
+     */
+    private fun disclose() {
+        AlertDialog.Builder(this)
+            .setTitle("Minimal uses the Accessibility service")
+            .setMessage(
+                "Minimal's guard uses Android's Accessibility service to see which app has just " +
+                "opened. If it is not one of the apps you allowed, Minimal returns you to the home " +
+                "screen. That is the only thing it is used for.\n\n" +
+                "The guard reads only the name of the app in front. It does not read what is on " +
+                "your screen or what you type, and it collects, stores and shares no data.\n\n" +
+                "You can turn it off in Accessibility settings while Minimal is unlocked."
+            )
+            .setPositiveButton("agree and open settings") { _, _ ->
+                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            }
+            .setNegativeButton("not now", null)
+            .show()
     }
 
     // ---- Tiny view builders --------------------------------------------------
