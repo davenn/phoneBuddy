@@ -1,0 +1,251 @@
+package com.davenn.minimal
+
+import android.app.Activity
+import android.app.role.RoleManager
+import android.content.Intent
+import android.graphics.Color
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import android.text.InputType
+import android.view.View
+import android.widget.Button
+import android.widget.CheckBox
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+
+/**
+ * Behind a long-press on the clock. While locked it offers only the slow way
+ * out: start an unlock, wait ten minutes, type a sentence, and everything
+ * opens for fifteen minutes. While unlocked (or before the guard is on) it is
+ * the settings screen.
+ */
+class ControlActivity : Activity() {
+    private lateinit var prefs: Prefs
+    private lateinit var body: LinearLayout
+    private val handler = Handler(Looper.getMainLooper())
+    /** While waiting to unlock: redraw each second (that screen has no input to lose). */
+    private val countdown = object : Runnable {
+        override fun run() { render(); handler.postDelayed(this, 1_000) }
+    }
+
+    /** While unlocked: update only the time left, so typing in the settings is not wiped. */
+    private var lockLine: TextView? = null
+    private val unlockTicker = object : Runnable {
+        override fun run() {
+            val left = (prefs.unlockedUntil - System.currentTimeMillis()) / 1000
+            if (left <= 0) { render(); return }
+            lockLine?.text = "Locks again in %d:%02d.".format(left / 60, left % 60)
+            handler.postDelayed(this, 1_000)
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        prefs = Prefs(this)
+        body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val scroll = ScrollView(this).apply {
+            setBackgroundColor(Color.BLACK)
+            addView(body)
+        }
+        padForBars(scroll, dp(24))
+        setContentView(scroll)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        render()
+    }
+
+    override fun onPause() {
+        handler.removeCallbacks(countdown)
+        handler.removeCallbacks(unlockTicker)
+        super.onPause()
+    }
+
+    private fun render() {
+        handler.removeCallbacks(countdown)
+        handler.removeCallbacks(unlockTicker)
+        body.removeAllViews()
+        if (Allow.locked(this, prefs)) renderLocked() else renderSettings()
+    }
+
+    // ---- Locked: the slow way out ------------------------------------------
+
+    private fun renderLocked() {
+        val now = System.currentTimeMillis()
+        val started = prefs.unlockRequestedAt
+        val readyAt = started + Prefs.WAIT_MS
+        val lapsesAt = readyAt + Prefs.TYPE_WINDOW_MS
+
+        heading("locked")
+
+        when {
+            started == 0L || now > lapsesAt -> {
+                prefs.unlockRequestedAt = 0
+                para("Everything except your home apps is hidden. To open the rest of the phone, start an unlock. " +
+                    "After a ${Prefs.WAIT_MS / 60_000} minute wait you type a sentence, and everything stays open for " +
+                    "${Prefs.UNLOCK_MS / 60_000} minutes.")
+                button("start unlock") {
+                    prefs.unlockRequestedAt = System.currentTimeMillis()
+                    render()
+                }
+            }
+            now < readyAt -> {
+                val left = (readyAt - now) / 1000
+                para("Unlock ready in %d:%02d. You can leave this screen; the wait keeps running.".format(left / 60, left % 60))
+                button("cancel") { prefs.unlockRequestedAt = 0; render() }
+                handler.postDelayed(countdown, 1_000)
+            }
+            else -> {
+                para("Type this exactly:")
+                body.addView(text(Prefs.PHRASE, 18f).apply { setPadding(0, dp(8), 0, dp(8)) })
+                val input = field("", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
+                button("unlock") {
+                    if (input.text.toString().trim().lowercase() == Prefs.PHRASE) {
+                        prefs.unlockRequestedAt = 0
+                        prefs.unlockedUntil = System.currentTimeMillis() + Prefs.UNLOCK_MS
+                        render()
+                    } else {
+                        input.error = "not quite"
+                    }
+                }
+                button("cancel") { prefs.unlockRequestedAt = 0; render() }
+            }
+        }
+    }
+
+    // ---- Unlocked or guard off: settings ------------------------------------
+
+    private fun renderSettings() {
+        val guardOn = Allow.guardEnabled(this)
+        heading(if (guardOn) "unlocked" else "setup")
+
+        if (prefs.isUnlocked()) {
+            lockLine = para("")
+            button("lock now") { prefs.unlockedUntil = 0; finish() }
+            unlockTicker.run()
+        }
+
+        section("1. home screen")
+        val role = getSystemService(RoleManager::class.java)
+        if (role.isRoleHeld(RoleManager.ROLE_HOME)) {
+            para("Minimal is your home screen.")
+        } else {
+            para("Make Minimal the app that opens when you press Home.")
+            button("make home screen") {
+                @Suppress("DEPRECATION")
+                startActivityForResult(role.createRequestRoleIntent(RoleManager.ROLE_HOME), 1)
+            }
+            button("choose in settings instead") { startActivity(Intent(Settings.ACTION_HOME_SETTINGS)) }
+        }
+
+        section("2. guard")
+        if (guardOn) {
+            para("The guard is on. Hidden apps close as soon as they open.")
+        } else {
+            para("The guard is what keeps hidden apps closed. Turn on \"Minimal guard\" in Accessibility.\n\n" +
+                "If Android says it is a restricted setting: go to Settings > Apps > Minimal, tap the three dots " +
+                "at the top right, choose \"Allow restricted settings\", then come back and try again.")
+            button("open accessibility") { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+            button("open app info") {
+                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                    .setData(android.net.Uri.parse("package:$packageName")))
+            }
+        }
+
+        section("3. glucose")
+        para("Read token for davenn.com. Leave empty to hide the reading.")
+        val token = field(prefs.bgToken, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+        button("save token") {
+            prefs.bgToken = token.text.toString()
+            Toast.makeText(this, "saved", Toast.LENGTH_SHORT).show()
+        }
+
+        section("4. apps")
+        para("home = on the home screen. allowed = hidden, but may open when another app asks (a camera from Messages, a link).")
+        renderAppPicker()
+
+        section("the rest of the phone")
+        button("android settings") { startActivity(Intent(Settings.ACTION_SETTINGS)) }
+        para("All apps:")
+        for (app in launchableApps()) {
+            body.addView(text(app.label, 18f, GRAY).apply {
+                setPadding(0, dp(8), 0, dp(8))
+                setOnClickListener { packageManager.getLaunchIntentForPackage(app.pkg)?.let { startActivity(it) } }
+            })
+        }
+    }
+
+    private fun renderAppPicker() {
+        val home = prefs.homeApps.toMutableList()
+        val allowed = prefs.allowedExtra.toMutableSet()
+        for (app in launchableApps()) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(0, dp(4), 0, dp(4))
+            }
+            row.addView(text(app.label, 16f), LinearLayout.LayoutParams(0, -2, 1f))
+            row.addView(check("home", app.pkg in home) { on ->
+                if (on) { if (app.pkg !in home) home += app.pkg } else home -= app.pkg
+                prefs.homeApps = home
+            })
+            row.addView(check("allowed", app.pkg in allowed) { on ->
+                if (on) allowed += app.pkg else allowed -= app.pkg
+                prefs.allowedExtra = allowed
+            })
+            body.addView(row)
+        }
+    }
+
+    private data class App(val pkg: String, val label: String)
+
+    private fun launchableApps(): List<App> {
+        val main = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        return packageManager.queryIntentActivities(main, 0)
+            .map { App(it.activityInfo.packageName, it.loadLabel(packageManager).toString()) }
+            .filter { it.pkg != packageName }
+            .distinctBy { it.pkg }
+            .sortedBy { it.label.lowercase() }
+    }
+
+    // ---- Tiny view builders --------------------------------------------------
+
+    private fun heading(s: String) =
+        body.addView(text(s, 34f).apply { setPadding(0, dp(24), 0, dp(12)) })
+
+    private fun section(s: String) =
+        body.addView(text(s, 20f).apply { setPadding(0, dp(28), 0, dp(6)) })
+
+    private fun para(s: String): TextView =
+        text(s, 15f, GRAY).apply { setPadding(0, dp(4), 0, dp(8)) }.also { body.addView(it) }
+
+    private fun button(label: String, onClick: () -> Unit) =
+        body.addView(Button(this).apply {
+            text = label
+            isAllCaps = false
+            typeface = MONO
+            setOnClickListener { onClick() }
+        })
+
+    private fun field(value: String, type: Int): EditText = EditText(this).apply {
+        setText(value)
+        inputType = type
+        setTextColor(WHITE)
+        typeface = MONO
+    }.also { body.addView(it) }
+
+    private fun check(label: String, on: Boolean, onChange: (Boolean) -> Unit): View =
+        CheckBox(this).apply {
+            text = label
+            isChecked = on
+            setTextColor(GRAY)
+            typeface = MONO
+            setOnCheckedChangeListener { _, c -> onChange(c) }
+        }
+
+}

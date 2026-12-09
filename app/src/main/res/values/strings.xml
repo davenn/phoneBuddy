@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Minimal</string>
+    <string name="guard_label">Minimal guard</string>
+    <string name="guard_desc">Keeps hidden apps closed. When an app that is not on your Minimal home screen opens, the guard sends you back home. It only looks at which app is in front, never at what is on screen, and sends nothing anywhere.</string>
+</resources>
